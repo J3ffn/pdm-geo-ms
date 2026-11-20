@@ -92,6 +92,23 @@ class StaffAuthIT extends GeoTestBase {
     }
 
     @Test
+    void oversizedJwksIsRejected() throws Exception {
+        RSAKey rotated = TestInfra.rsa("test-kid-big");
+        String jwks = new com.nimbusds.jose.jwk.JWKSet(java.util.List.of(TestInfra.JWK.toPublicJWK(),
+                rotated.toPublicJWK())).toString(true);
+        String padded = jwks.substring(0, jwks.length() - 1) + ",\"pad\":\"" + "x".repeat(70 * 1024) + "\"}";
+        TestInfra.WIREMOCK.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo(TestInfra.JWKS_PATH))
+                .willReturn(com.github.tomakehurst.wiremock.client.WireMock.okJson(padded)));
+        // a chave existe no JWKS, mas o corpo passa de 64 KB: nao e aceito
+        expect401(TestInfra.token(rotated, "SERVIDOR", List.of("AGENTE"), IN_ONE_HOUR));
+        // o mesmo JWKS sem enchimento e aceito (prova que o 401 acima veio do limite)
+        TestInfra.WIREMOCK.stubFor(com.github.tomakehurst.wiremock.client.WireMock.get(urlEqualTo(TestInfra.JWKS_PATH))
+                .willReturn(com.github.tomakehurst.wiremock.client.WireMock.okJson(jwks)));
+        mvc.perform(get(URL).cookie(new Cookie("pdm_session",
+                TestInfra.token(rotated, "SERVIDOR", List.of("AGENTE"), IN_ONE_HOUR)))).andExpect(status().isOk());
+    }
+
+    @Test
     void staffTypeWithoutStaffRoleReturns403() throws Exception {
         String t = TestInfra.token(TestInfra.JWK, "SERVIDOR", List.of(), IN_ONE_HOUR);
         mvc.perform(get(URL).cookie(new Cookie("pdm_session", t))).andExpect(status().isForbidden());

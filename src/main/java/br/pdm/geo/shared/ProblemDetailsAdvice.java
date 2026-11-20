@@ -52,7 +52,9 @@ public class ProblemDetailsAdvice extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     ResponseEntity<Object> handleUnexpected(Exception ex, WebRequest request) {
-        log.error("Erro inesperado", ex);
+        // so a classe e o traceId em ERROR: a mensagem pode carregar dado do usuario (CEP, texto buscado)
+        log.error("Erro inesperado ({}) traceId={}", ex.getClass().getName(), TraceIdFilter.current());
+        log.debug("Detalhe do erro inesperado", ex);
         HttpStatus status = HttpStatus.INTERNAL_SERVER_ERROR;
         ProblemDetail pd = ProblemDetail.forStatus(status);
         pd.setDetail("Erro interno. Informe o traceId ao suporte.");

@@ -46,6 +46,8 @@ import java.util.Set;
 public class JwtVerifier {
 
     public static final String SESSION_COOKIE = "pdm_session";
+    /** Limite do corpo do JWKS (protege contra resposta gigante do upstream). */
+    static final int MAX_JWKS_BYTES = 64 * 1024;
     static final Set<String> STAFF_ROLES = Set.of("AGENTE", "GESTOR");
 
     private static final Logger log = LoggerFactory.getLogger(JwtVerifier.class);
@@ -168,12 +170,20 @@ public class JwtVerifier {
         try {
             HttpRequest req = HttpRequest.newBuilder(jwksUrl).timeout(readTimeout).GET()
                     .header("Accept", "application/json").build();
-            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
-            if (res.statusCode() != 200) {
-                throw new IllegalStateException("status " + res.statusCode());
+            HttpResponse<java.io.InputStream> res = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
+            String body;
+            try (java.io.InputStream in = res.body()) {
+                if (res.statusCode() != 200) {
+                    throw new IllegalStateException("status " + res.statusCode());
+                }
+                byte[] bytes = in.readNBytes(MAX_JWKS_BYTES + 1);
+                if (bytes.length > MAX_JWKS_BYTES) {
+                    throw new IllegalStateException("JWKS acima de " + MAX_JWKS_BYTES + " bytes");
+                }
+                body = new String(bytes, java.nio.charset.StandardCharsets.UTF_8);
             }
             Map<String, RSAKey> loaded = new HashMap<>();
-            for (JWK jwk : JWKSet.parse(res.body()).getKeys()) {
+            for (JWK jwk : JWKSet.parse(body).getKeys()) {
                 if (jwk instanceof RSAKey rsa && jwk.getKeyID() != null
                         && (jwk.getKeyUse() == null || KeyUse.SIGNATURE.equals(jwk.getKeyUse()))) {
                     loaded.put(jwk.getKeyID(), rsa.toPublicJWK());

@@ -200,6 +200,14 @@ class GeocodeIT extends GeoTestBase {
                 .andExpect(jsonPath("$.label").value("Rua X, Tambaú, João Pessoa, PB, Brasil"));
         WIREMOCK.verify(getRequestedFor(urlPathEqualTo("/nominatim/reverse"))
                 .withHeader("User-Agent", equalTo("pdm-geo-ms")));
+        // cache sem coordenadas legiveis na chave nem no valor
+        mvc.perform(get("/geo/reverse?lat=-7.115&lng=-34.82")).andExpect(status().isOk());
+        WIREMOCK.verify(1, getRequestedFor(urlPathEqualTo("/nominatim/reverse")));
+        java.util.Set<String> keys = redis.keys("pdm:geo:*");
+        assertThat(keys).isNotEmpty();
+        for (String k : keys) {
+            assertThat(k).doesNotContain("7.115").doesNotContain("34.82").doesNotContain("7115").doesNotContain("3482");
+        }
         mvc.perform(get("/geo/reverse?lat=-95&lng=-34.82")).andExpect(status().isUnprocessableEntity());
         mvc.perform(get("/geo/reverse?lat=abc&lng=-34.82")).andExpect(status().isUnprocessableEntity());
     }

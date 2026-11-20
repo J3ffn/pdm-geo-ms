@@ -110,7 +110,7 @@ public class GeocodeService {
         double lat = parseCoordinate(latRaw, 90);
         double lng = parseCoordinate(lngRaw, 180);
         String rounded = String.format(Locale.ROOT, "%.5f,%.5f", lat, lng);
-        String key = GeocodeCache.key("reverse", rounded);
+        String key = GeocodeCache.hashedKey("reverse", rounded); // coordenadas nunca legiveis no Redis
         Optional<ReverseResponse> cached = cache.get(key).flatMap(s -> read(s, ReverseResponse.class));
         if (cached.isPresent()) {
             return cached.get();
