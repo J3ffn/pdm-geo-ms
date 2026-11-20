@@ -1,0 +1,78 @@
+spring:
+  application:
+    name: pdm-geo-ms
+  datasource:
+    # Obrigatoria: PDM_GEO_DB_PASSWORD (sem padrao: falha rapido se ausente)
+    url: ${PDM_GEO_DB_URL:jdbc:postgresql://localhost:5432/pdm_geo}
+    username: ${PDM_GEO_DB_USER:pdm_geo}
+    password: ${PDM_GEO_DB_PASSWORD}
+    hikari:
+      connection-timeout: 5000
+  data:
+    redis:
+      # Cache curto do mapa e cache de geocodificacao. Redis fora do ar NAO derruba o servico (segue sem cache).
+      url: ${REDIS_URL:redis://localhost:6379}
+      timeout: 500ms
+      connect-timeout: 500ms
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
+  mvc:
+    problemdetails:
+      enabled: true
+    throw-exception-if-no-handler-found: true
+  web:
+    resources:
+      add-mappings: false
+pdm:
+  geo:
+    http:
+      # Timeouts de toda chamada de saida (ViaCEP, Nominatim, JWKS)
+      connect-timeout: ${PDM_GEO_HTTP_CONNECT_TIMEOUT:2s}
+      read-timeout: ${PDM_GEO_HTTP_READ_TIMEOUT:4s}
+    viacep:
+      base-url: ${PDM_VIACEP_BASE_URL:https://viacep.com.br}
+    nominatim:
+      base-url: ${PDM_NOMINATIM_BASE_URL:https://nominatim.openstreetmap.org}
+      # Politica de uso do Nominatim publico: no maximo 1 req/s
+      min-interval: ${PDM_NOMINATIM_MIN_INTERVAL:1s}
+      # Espera maxima na fila do limitador; acima disso responde 503 (busca manual)
+      max-wait: ${PDM_NOMINATIM_MAX_WAIT:3s}
+      # Vies da busca: retangulo da Paraiba (lon1,lat1,lon2,lat2), sem restringir (bounded=0)
+      viewbox: ${PDM_NOMINATIM_VIEWBOX:-38.77,-6.02,-34.79,-8.31}
+    geocode:
+      cache-ttl: ${PDM_GEOCODE_CACHE_TTL:24h}
+      memory-max-entries: 10000
+    heatmap:
+      cache-ttl: ${PDM_HEATMAP_CACHE_TTL:30s}
+    redis:
+      # apos uma falha, o Redis e ignorado por este tempo (sem somar timeout a cada requisicao)
+      retry-after: 10s
+    jwt:
+      # JWKS do core (chaves publicas RS256 do JWT de sessao)
+      jwks-url: ${PDM_JWKS_URL:http://localhost:8080/.well-known/jwks.json}
+      issuer: ${PDM_JWT_ISSUER:pdm-core-ms}
+      jwks-ttl: 5m
+      jwks-refresh-min-interval: 30s
+server:
+  port: ${PORT:8082}
+management:
+  endpoints:
+    web:
+      base-path: /actuator
+      exposure:
+        include: health
+  health:
+    # Redis e opcional (cache): sua queda nao pode derrubar a liveness/healthcheck
+    redis:
+      enabled: false
+  endpoint:
+    health:
+      probes:
+        enabled: true
+logging:
+  structured:
+    format:
+      console: logstash
+  level:
+    root: ${LOG_LEVEL:INFO}
