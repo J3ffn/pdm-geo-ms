@@ -44,7 +44,8 @@ pdm:
       cache-ttl: ${PDM_GEOCODE_CACHE_TTL:24h}
       memory-max-entries: 10000
     heatmap:
-      cache-ttl: ${PDM_HEATMAP_CACHE_TTL:30s}
+      # curto: o reporte precisa aparecer no mapa publico em <= 5 s (spec); o cache so absorve rajadas
+      cache-ttl: ${PDM_HEATMAP_CACHE_TTL:3s}
     redis:
       # apos uma falha, o Redis e ignorado por este tempo (sem somar timeout a cada requisicao)
       retry-after: 10s

@@ -3,12 +3,13 @@ package br.pdm.geo.heatmap;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Set;
 
 /**
- * Mapa de calor. Publico: so r8, janela de 7/14/30 dias, celulas com menos de 3 reportes suprimidas, cache de 30 s.
+ * Mapa de calor. Publico: so r8, janela de 7/14/30 dias, celulas com menos de 3 reportes suprimidas, cache curto (3 s por padrao).
  * Servidor: r7/r8/r9, sem supressao, sem cache. Janela: {@code day >= hoje(UTC) - days} (R6).
  */
 @Service
@@ -36,6 +37,11 @@ public class HeatmapService {
             cache.put(key, r);
             return r;
         });
+    }
+
+    /** Por quanto tempo a resposta publica pode ser reaproveitada (Redis e Cache-Control). */
+    public Duration publicCacheTtl() {
+        return cache.ttl();
     }
 
     public HeatmapResponse staffHeatmap(int resolution, int days) {

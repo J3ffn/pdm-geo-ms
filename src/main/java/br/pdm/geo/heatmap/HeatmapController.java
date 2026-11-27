@@ -10,7 +10,6 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.time.Duration;
 
 /**
  * {@code GET /geo/heatmap/public?days=7|14|30} (contrato) e o alias {@code GET /geo/heatmap?res=8&days=}: publico,
@@ -39,7 +38,7 @@ class HeatmapController {
         if (!HeatmapService.PUBLIC_DAYS.contains(d)) {
             throw GeoProblem.invalid("O período deve ser de 7, 14 ou 30 dias.");
         }
-        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(Duration.ofSeconds(30)).cachePublic())
+        return ResponseEntity.ok().cacheControl(CacheControl.maxAge(service.publicCacheTtl()).cachePublic())
                 .body(service.publicHeatmap(d));
     }
 

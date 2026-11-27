@@ -23,6 +23,7 @@ import java.util.Set;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -140,16 +141,17 @@ class HeatmapIT extends GeoTestBase {
     }
 
     @Test
-    void publicHeatmapIsCachedForThirtySeconds() throws Exception {
+    void publicHeatmapIsCachedBrieflySoReportsShowWithinFiveSeconds() throws Exception {
         agg(A9, today(), 3);
-        assertThat(getJson("/geo/heatmap/public?days=7").get("cells")).hasSize(1);
+        mvc.perform(get("/geo/heatmap/public?days=7"))
+                .andExpect(header().string("Cache-Control", "max-age=3, public"));
         agg(B9, today(), 9);
-        // dentro dos 30 s: mesma resposta (cache)
+        // dentro dos 3 s: mesma resposta (cache)
         assertThat(getJson("/geo/heatmap/public?days=7").get("cells")).hasSize(1);
         Set<String> keys = redis.keys("pdm:geo:heatmap:*");
         assertThat(keys).hasSize(1);
         Long ttl = redis.getExpire(keys.iterator().next());
-        assertThat(ttl).isBetween(1L, 30L);
+        assertThat(ttl).isBetween(1L, 3L);
         // outros parametros = outra chave
         assertThat(getJson("/geo/heatmap/public?days=14").get("cells")).hasSize(2);
     }

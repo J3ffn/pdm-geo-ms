@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 import java.time.Duration;
 import java.util.Optional;
 
-/** Cache curto (30 s) do mapa publico no Redis. Falha do Redis = sem cache (nunca derruba o endpoint). */
+/** Cache curto (3 s por padrao; meta do spec: reporte visivel em <= 5 s) do mapa publico no Redis. Falha do Redis = sem cache (nunca derruba o endpoint). */
 @Component
 class HeatmapCache {
 
@@ -19,10 +19,15 @@ class HeatmapCache {
     private final ObjectMapper json;
     private final Duration ttl;
 
-    HeatmapCache(RedisGuard redis, ObjectMapper json, @Value("${pdm.geo.heatmap.cache-ttl:30s}") Duration ttl) {
+    HeatmapCache(RedisGuard redis, ObjectMapper json, @Value("${pdm.geo.heatmap.cache-ttl:3s}") Duration ttl) {
         this.redis = redis;
         this.json = json;
         this.ttl = ttl;
+    }
+
+    /** TTL do cache, tambem usado no Cache-Control da resposta (o navegador nao guarda por mais tempo que o servidor). */
+    Duration ttl() {
+        return ttl;
     }
 
     static String publicKey(int resolution, int days) {
