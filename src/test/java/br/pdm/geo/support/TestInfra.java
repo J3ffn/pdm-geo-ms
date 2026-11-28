@@ -100,11 +100,17 @@ public final class TestInfra {
 
     /** Token como o core emite (RS256, iss pdm-core-ms). */
     public static String token(RSAKey key, String type, List<String> roles, Instant exp) {
+        return token(key, type, roles, exp, "pdm-session");
+    }
+
+    /** {@code typ} nulo = sem a claim. */
+    public static String token(RSAKey key, String type, List<String> roles, Instant exp, String typ) {
         try {
             Instant now = Instant.now();
             JWTClaimsSet claims = new JWTClaimsSet.Builder()
                     .issuer("pdm-core-ms")
                     .subject(UUID.randomUUID().toString())
+                    .claim("typ", typ)
                     .claim("type", type)
                     .claim("roles", roles)
                     .claim("org_unit_id", "2507507")

@@ -53,6 +53,8 @@ pdm:
       # JWKS do core (chaves publicas RS256 do JWT de sessao)
       jwks-url: ${PDM_JWKS_URL:http://localhost:8080/.well-known/jwks.json}
       issuer: ${PDM_JWT_ISSUER:pdm-core-ms}
+      # claim typ exigida (o core emite pdm-session)
+      token-type: ${PDM_JWT_TOKEN_TYPE:pdm-session}
       jwks-ttl: 5m
       jwks-refresh-min-interval: 30s
 server:

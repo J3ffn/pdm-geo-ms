@@ -37,9 +37,12 @@ import java.util.Set;
 /**
  * Valida o JWT de sessao emitido pelo core (RS256) pelas chaves publicas do JWKS do core ({@code PDM_JWKS_URL}).
  * Token: cookie {@code pdm_session} ou {@code Authorization: Bearer}. Exige assinatura RS256 valida com chave do
- * JWKS (por {@code kid}), {@code iss} igual ao do core, {@code exp} no futuro e {@code nbf} (se houver) no passado.
+ * JWKS (por {@code kid}), {@code iss} igual ao do core, {@code typ} igual ao do core ({@code pdm-session}),
+ * {@code exp} no futuro e {@code nbf} (se houver) no passado.
  * Chaves ficam em cache por {@code jwks-ttl}; {@code kid} desconhecido força recarga (no maximo uma a cada
- * {@code jwks-refresh-min-interval}, contra abuso). Sem token ou token invalido => 401; sem papel de servidor => 403;
+ * {@code jwks-refresh-min-interval}, contra abuso). A busca roda FORA do lock e e unica (single-flight): enquanto
+ * uma thread recarrega, as outras seguem com a chave em cache (mesmo vencida); so quem precisa de um {@code kid}
+ * ainda desconhecido espera a recarga em andamento (no maximo o timeout de leitura). Sem token ou token invalido => 401; sem papel de servidor => 403;
  * JWKS inalcancavel sem chave em cache => 503.
  */
 @Component
@@ -61,11 +64,15 @@ public class JwtVerifier {
     private final Duration ttl;
     private final Duration minRefreshInterval;
     private final Duration readTimeout;
+    private final String tokenType;
     private final Clock clock;
 
     private volatile Map<String, RSAKey> keys = Map.of();
     private volatile Instant loadedAt = Instant.EPOCH;
     private volatile Instant lastAttempt = Instant.EPOCH;
+    /** Recarga em andamento (single-flight); null quando nenhuma. */
+    private final java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CompletableFuture<Void>> inflight =
+            new java.util.concurrent.atomic.AtomicReference<>();
 
     public JwtVerifier(HttpClient http,
                        @Value("${pdm.geo.jwt.jwks-url}") String jwksUrl,
@@ -73,6 +80,7 @@ public class JwtVerifier {
                        @Value("${pdm.geo.jwt.jwks-ttl:5m}") Duration ttl,
                        @Value("${pdm.geo.jwt.jwks-refresh-min-interval:30s}") Duration minRefreshInterval,
                        @Value("${pdm.geo.http.read-timeout:4s}") Duration readTimeout,
+                       @Value("${pdm.geo.jwt.token-type:pdm-session}") String tokenType,
                        Clock clock) {
         this.http = http;
         this.jwksUrl = URI.create(jwksUrl);
@@ -80,6 +88,7 @@ public class JwtVerifier {
         this.ttl = ttl;
         this.minRefreshInterval = minRefreshInterval;
         this.readTimeout = readTimeout;
+        this.tokenType = tokenType;
         this.clock = clock;
     }
 
@@ -132,7 +141,7 @@ public class JwtVerifier {
             Date exp = c.getExpirationTime();
             Date nbf = c.getNotBeforeTime();
             if (exp == null || !exp.toInstant().isAfter(now) || (nbf != null && nbf.toInstant().isAfter(now))
-                    || !issuer.equals(c.getIssuer())) {
+                    || !issuer.equals(c.getIssuer()) || !tokenType.equals(c.getStringClaim("typ"))) {
                 return Optional.empty();
             }
             return Optional.of(c);
@@ -142,31 +151,52 @@ public class JwtVerifier {
     }
 
     private RSAKey keyFor(String kid) {
-        Instant now = clock.instant();
-        Map<String, RSAKey> current = keys;
-        boolean expired = loadedAt.plus(ttl).isBefore(now);
-        RSAKey key = current.get(kid);
-        if (key != null && !expired) {
+        RSAKey key = keys.get(kid);
+        if (key != null && !loadedAt.plus(ttl).isBefore(clock.instant())) {
             return key;
         }
-        synchronized (this) {
-            current = keys;
-            key = current.get(kid);
-            if (key != null && !loadedAt.plus(ttl).isBefore(clock.instant())) {
-                return key;
+        java.util.concurrent.CompletableFuture<Void> mine = null;
+        java.util.concurrent.CompletableFuture<Void> running;
+        synchronized (this) { // so decide e registra a recarga; a busca HTTP roda fora do lock
+            running = inflight.get();
+            if (running == null) {
+                if (lastAttempt.plus(minRefreshInterval).isAfter(clock.instant())) {
+                    if (keys.isEmpty()) {
+                        throw jwksUnavailable();
+                    }
+                    return keys.get(kid); // recarga recente: segue com o cache (kid desconhecido => 401)
+                }
+                lastAttempt = clock.instant();
+                mine = new java.util.concurrent.CompletableFuture<>();
+                inflight.set(mine);
             }
-            boolean throttled = lastAttempt.plus(minRefreshInterval).isAfter(clock.instant());
-            if (!throttled) {
-                refresh(current.isEmpty());
-            } else if (current.isEmpty()) {
-                throw jwksUnavailable();
-            }
-            return keys.get(kid);
         }
+        if (mine != null) {
+            try {
+                refresh();
+            } finally {
+                inflight.set(null);
+                mine.complete(null);
+            }
+        } else if (key != null) {
+            return key; // outra thread recarrega: serve a chave em cache (vencida) sem esperar
+        } else {
+            try {
+                running.get(readTimeout.toMillis() + 1000, java.util.concurrent.TimeUnit.MILLISECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            } catch (Exception e) {
+                // segue com o que houver em cache
+            }
+        }
+        if (keys.isEmpty()) {
+            throw jwksUnavailable();
+        }
+        return keys.get(kid);
     }
 
-    private void refresh(boolean noKeysCached) {
-        lastAttempt = clock.instant();
+    /** Busca o JWKS; falha so registra WARN (o chamador decide: cache ou 503). */
+    private void refresh() {
         try {
             HttpRequest req = HttpRequest.newBuilder(jwksUrl).timeout(readTimeout).GET()
                     .header("Accept", "application/json").build();
@@ -193,18 +223,11 @@ public class JwtVerifier {
             loadedAt = clock.instant();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            failRefresh(noKeysCached, e);
+            log.warn("Falha ao carregar o JWKS do core ({})", e.getClass().getSimpleName());
         } catch (Exception e) {
-            failRefresh(noKeysCached, e);
+            // com chaves em cache, segue com elas (kid desconhecido => 401); sem nenhuma => 503
+            log.warn("Falha ao carregar o JWKS do core ({})", e.getClass().getSimpleName());
         }
-    }
-
-    private void failRefresh(boolean noKeysCached, Exception e) {
-        log.warn("Falha ao carregar o JWKS do core ({})", e.getClass().getSimpleName());
-        if (noKeysCached) {
-            throw jwksUnavailable();
-        }
-        // com chaves em cache, segue com elas (kid desconhecido => 401)
     }
 
     private static GeoProblem jwksUnavailable() {

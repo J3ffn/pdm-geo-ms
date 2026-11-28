@@ -109,6 +109,12 @@ class StaffAuthIT extends GeoTestBase {
     }
 
     @Test
+    void wrongOrMissingTypReturns401() throws Exception {
+        expect401(TestInfra.token(TestInfra.JWK, "SERVIDOR", List.of("GESTOR"), IN_ONE_HOUR, "access"));
+        expect401(TestInfra.token(TestInfra.JWK, "SERVIDOR", List.of("GESTOR"), IN_ONE_HOUR, null));
+    }
+
+    @Test
     void staffTypeWithoutStaffRoleReturns403() throws Exception {
         String t = TestInfra.token(TestInfra.JWK, "SERVIDOR", List.of(), IN_ONE_HOUR);
         mvc.perform(get(URL).cookie(new Cookie("pdm_session", t))).andExpect(status().isForbidden());
@@ -124,7 +130,7 @@ class StaffAuthIT extends GeoTestBase {
 
     private static JWTClaimsSet staffClaims() {
         return new JWTClaimsSet.Builder().issuer("pdm-core-ms").subject("00000000-0000-0000-0000-000000000001")
-                .claim("type", "SERVIDOR").claim("roles", List.of("AGENTE"))
+                .claim("typ", "pdm-session").claim("type", "SERVIDOR").claim("roles", List.of("AGENTE"))
                 .issueTime(new Date()).expirationTime(Date.from(IN_ONE_HOUR)).build();
     }
 }
