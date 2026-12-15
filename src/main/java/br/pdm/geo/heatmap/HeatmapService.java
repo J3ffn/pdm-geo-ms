@@ -10,7 +10,7 @@ import java.util.Set;
 
 /**
  * Mapa de calor. Publico: so r8, janela de 7/14/30 dias, celulas com menos de 3 reportes suprimidas, cache curto (3 s por padrao).
- * Servidor: r7/r8/r9, sem supressao, sem cache. Janela: {@code day >= hoje(UTC) - days} (R6).
+ * Servidor: r7/r8/r9 do proprio municipio, sem supressao, sem cache. Janela: {@code day >= hoje(UTC) - days} (R6).
  */
 @Service
 public class HeatmapService {
@@ -33,7 +33,7 @@ public class HeatmapService {
     public HeatmapResponse publicHeatmap(int days) {
         String key = HeatmapCache.publicKey(PUBLIC_RESOLUTION, days);
         return cache.get(key).orElseGet(() -> {
-            HeatmapResponse r = build(PUBLIC_RESOLUTION, CellSuppression.apply(load(PUBLIC_RESOLUTION, days)));
+            HeatmapResponse r = build(PUBLIC_RESOLUTION, CellSuppression.apply(repository.sumSince(PUBLIC_RESOLUTION, since(days))));
             cache.put(key, r);
             return r;
         });
@@ -44,12 +44,13 @@ public class HeatmapService {
         return cache.ttl();
     }
 
-    public HeatmapResponse staffHeatmap(int resolution, int days) {
-        return build(resolution, load(resolution, days));
+    /** {@code orgUnitId} vem da sessao verificada, nunca de parametro da requisicao. */
+    public HeatmapResponse staffHeatmap(int resolution, int days, String orgUnitId) {
+        return build(resolution, repository.sumSince(resolution, since(days), orgUnitId));
     }
 
-    private List<CellCount> load(int resolution, int days) {
-        return repository.sumSince(resolution, LocalDate.now(clock).minusDays(days));
+    private LocalDate since(int days) {
+        return LocalDate.now(clock).minusDays(days);
     }
 
     private static HeatmapResponse build(int resolution, List<CellCount> cells) {

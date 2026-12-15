@@ -53,7 +53,7 @@ class RedisDownIT {
     void publicHeatmapDegradesToUncachedWhenRedisIsDown() throws Exception {
         H3Core h3 = H3Core.newInstance();
         long r9 = h3.latLngToCell(-7.1195, -34.8450, 9);
-        jdbc.update("INSERT INTO agg_cell_day(cell_r7, cell_r8, cell_r9, day, reports) VALUES (?,?,?,?,?)",
+        jdbc.update("INSERT INTO agg_cell_day(cell_r7, cell_r8, cell_r9, day, org_unit_id, reports) VALUES (?,?,?,?,'2507507',?)",
                 h3.cellToParent(r9, 7), h3.cellToParent(r9, 8), r9, LocalDate.now(ZoneOffset.UTC), 3);
         mvc.perform(get("/geo/heatmap/public?days=7")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.cells.length()").value(1));

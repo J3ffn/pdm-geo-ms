@@ -44,7 +44,7 @@ class HeatmapIT extends GeoTestBase {
     }
 
     private void agg(long r9, LocalDate day, int reports) {
-        jdbc.update("INSERT INTO agg_cell_day(cell_r7, cell_r8, cell_r9, day, reports) VALUES (?,?,?,?,?)",
+        jdbc.update("INSERT INTO agg_cell_day(cell_r7, cell_r8, cell_r9, day, org_unit_id, reports) VALUES (?,?,?,?,'2507507',?)",
                 H3.cellToParent(r9, 7), H3.cellToParent(r9, 8), r9, day, reports);
     }
 

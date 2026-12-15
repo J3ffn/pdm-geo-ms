@@ -127,6 +127,22 @@ public final class TestInfra {
         }
     }
 
+    /** Sessao de agente de um municipio; {@code null} = sem a claim org_unit_id. */
+    public static String agentTokenOf(String orgUnitId) {
+        try {
+            Instant now = Instant.now();
+            JWTClaimsSet claims = new JWTClaimsSet.Builder().issuer("pdm-core-ms").subject(UUID.randomUUID().toString())
+                    .claim("typ", "pdm-session").claim("type", "SERVIDOR").claim("roles", List.of("AGENTE"))
+                    .claim("org_unit_id", orgUnitId)
+                    .issueTime(Date.from(now.minusSeconds(60))).expirationTime(Date.from(now.plusSeconds(3600))).build();
+            SignedJWT jwt = new SignedJWT(new JWSHeader.Builder(JWSAlgorithm.RS256).keyID(JWK.getKeyID()).build(), claims);
+            jwt.sign(new com.nimbusds.jose.crypto.RSASSASigner(JWK));
+            return jwt.serialize();
+        } catch (com.nimbusds.jose.JOSEException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
     public static String agentToken() {
         return token(JWK, "SERVIDOR", List.of("AGENTE"), Instant.now().plus(Duration.ofHours(1)));
     }

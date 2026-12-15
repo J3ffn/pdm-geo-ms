@@ -1,5 +1,6 @@
 package br.pdm.geo.security;
 
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import br.pdm.geo.support.GeoTestBase;
 import br.pdm.geo.support.TestInfra;
 import com.nimbusds.jose.JWSAlgorithm;
@@ -126,6 +127,47 @@ class StaffAuthIT extends GeoTestBase {
                 new JWTClaimsSet.Builder(staffClaims()).issuer("someone-else").build());
         jwt.sign(new com.nimbusds.jose.crypto.RSASSASigner(TestInfra.JWK));
         expect401(jwt.serialize());
+    }
+
+    @Test
+    void staffOnlySeesCellsOfOwnMunicipality() throws Exception {
+        long jp = h3(-7.1195, -34.8450);
+        long monteiro = h3(-7.8905, -37.1205);
+        report(jp, "2507507", 1);
+        report(monteiro, "2509701", 1);
+        report(monteiro, "2507507", 2); // mesma celula, outro municipio: so a parte dele aparece
+
+        mvc.perform(get("/geo/heatmap/staff?res=9&days=7")
+                        .cookie(new Cookie("pdm_session", TestInfra.agentTokenOf("2509701"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cells.length()").value(1))
+                .andExpect(jsonPath("$.cells[0].h3").value(Long.toHexString(monteiro)))
+                .andExpect(jsonPath("$.cells[0].count").value(1));
+        // o mapa publico continua somando todos (1 + 2 = 3 na celula de Monteiro)
+        mvc.perform(get("/geo/heatmap/public?days=7"))
+                .andExpect(jsonPath("$.cells.length()").value(1))
+                .andExpect(jsonPath("$.cells[0].count").value(3));
+    }
+
+    @Test
+    void staffSessionWithoutMunicipalityReturns403() throws Exception {
+        mvc.perform(get(URL).cookie(new Cookie("pdm_session", TestInfra.agentTokenOf(null))))
+                .andExpect(status().isForbidden());
+    }
+
+    private static long h3(double lat, double lng) {
+        try {
+            return com.uber.h3core.H3Core.newInstance().latLngToCell(lat, lng, 9);
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private void report(long r9, String orgUnitId, int reports) throws java.io.IOException {
+        var h3 = com.uber.h3core.H3Core.newInstance();
+        jdbc.update("INSERT INTO agg_cell_day(cell_r7, cell_r8, cell_r9, day, org_unit_id, reports) VALUES (?,?,?,?,?,?)",
+                h3.cellToParent(r9, 7), h3.cellToParent(r9, 8), r9,
+                java.time.LocalDate.now(java.time.ZoneOffset.UTC), orgUnitId, reports);
     }
 
     private static JWTClaimsSet staffClaims() {

@@ -1,5 +1,6 @@
 package br.pdm.geo.heatmap;
 
+import org.springframework.http.HttpStatus;
 import br.pdm.geo.security.JwtVerifier;
 import br.pdm.geo.shared.GeoProblem;
 import jakarta.servlet.http.HttpServletRequest;
@@ -46,7 +47,11 @@ class HeatmapController {
     ResponseEntity<HeatmapResponse> staffHeatmap(HttpServletRequest request,
                                                  @RequestParam(required = false) String res,
                                                  @RequestParam(required = false) String days) {
-        jwt.requireStaff(request); // antes de validar parametros: sem sessao => 401
+        // antes de validar parametros: sem sessao => 401
+        JwtVerifier.StaffPrincipal staff = jwt.requireStaff(request);
+        if (staff.orgUnitId() == null || staff.orgUnitId().isBlank()) {
+            throw new GeoProblem(HttpStatus.FORBIDDEN, "Sessão sem município: entre novamente.");
+        }
         int r = res == null ? 8 : parse(res);
         if (!HeatmapService.STAFF_RESOLUTIONS.contains(r)) {
             throw GeoProblem.invalid("Resolução deve ser 7, 8 ou 9.");
@@ -55,7 +60,7 @@ class HeatmapController {
         if (d < 1 || d > HeatmapService.STAFF_MAX_DAYS) {
             throw GeoProblem.invalid("O período deve ser de 1 a 90 dias.");
         }
-        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.staffHeatmap(r, d));
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(service.staffHeatmap(r, d, staff.orgUnitId()));
     }
 
     private static int parse(String v) {
